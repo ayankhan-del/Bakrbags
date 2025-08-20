@@ -1,0 +1,311 @@
+// BAKR BAGS - Localhost E-Commerce Store (Next.js)
+// =========================================================
+// Instructions:
+// 1. Make sure Node.js is installed
+// 2. Save this as a project folder (e.g., bakrbags)
+// 3. Run: npm install next react react-dom sqlite3 prisma @prisma/client bcryptjs jsonwebtoken
+// 4. Run: npx prisma migrate dev --name init
+// 5. Run: npm run dev
+// 6. Visit: http://localhost:3000
+
+// ----------------------------
+// package.json
+// ----------------------------
+{
+  "name": "bakrbags",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "prisma": "prisma"
+  },
+  "dependencies": {
+    "@prisma/client": "latest",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.0",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "sqlite3": "^5.1.6"
+  },
+  "devDependencies": {
+    "prisma": "latest"
+  }
+}
+
+// ----------------------------
+// prisma/schema.prisma
+// ----------------------------
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Product {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String
+  price       Float
+  image       String
+  createdAt   DateTime @default(now())
+}
+
+model Order {
+  id        Int      @id @default(autoincrement())
+  products  String   // JSON list of product IDs
+  total     Float
+  createdAt DateTime @default(now())
+}
+
+model Admin {
+  id       Int    @id @default(autoincrement())
+  username String @unique
+  password String
+}
+
+// ----------------------------
+// pages/_app.js
+// ----------------------------
+import '../styles/globals.css';
+import { useState } from 'react';
+import Link from 'next/link';
+import React from 'react';
+
+export const CartContext = React.createContext();
+
+export default function MyApp({ Component, pageProps }) {
+  const [cart, setCart] = useState([]);
+
+  return (
+    <CartContext.Provider value={{ cart, setCart }}>
+      <div className="p-4 flex justify-between items-center bg-gray-100 shadow">
+        <Link href="/" className="font-bold text-xl">BAKR BAGS</Link>
+        <div className="flex gap-4">
+          <Link href="/cart" className="underline">Cart ({cart.length})</Link>
+          <Link href="/admin" className="underline">Admin</Link>
+        </div>
+      </div>
+      <Component {...pageProps} />
+    </CartContext.Provider>
+  );
+}
+
+// ----------------------------
+// pages/index.js (Homepage)
+// ----------------------------
+import Link from 'next/link';
+import { PrismaClient } from '@prisma/client';
+
+export async function getServerSideProps() {
+  const prisma = new PrismaClient();
+  const products = await prisma.product.findMany();
+  return { props: { products } };
+}
+
+export default function Home({ products }) {
+  return (
+    <div className="p-6">
+      <h1 className="text-3xl font-bold mb-4">BAKR BAGS</h1>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {products.map(p => (
+          <div key={p.id} className="border p-4 rounded shadow">
+            <img src={p.image} alt={p.name} className="h-48 w-full object-cover mb-2" />
+            <h2 className="text-xl font-semibold">{p.name}</h2>
+            <p>${p.price}</p>
+            <Link href={`/product/${p.id}`} className="text-blue-600 underline">View</Link>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------
+// pages/product/[id].js
+// ----------------------------
+import { PrismaClient } from '@prisma/client';
+import { useContext } from 'react';
+import { CartContext } from '../_app';
+
+export async function getServerSideProps({ params }) {
+  const prisma = new PrismaClient();
+  const product = await prisma.product.findUnique({ where: { id: parseInt(params.id) } });
+  return { props: { product } };
+}
+
+export default function Product({ product }) {
+  const { cart, setCart } = useContext(CartContext);
+
+  function addToCart() {
+    setCart([...cart, product]);
+    alert('Added to cart!');
+  }
+
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold">{product.name}</h1>
+      <img src={product.image} alt={product.name} className="h-64 object-cover my-4" />
+      <p>{product.description}</p>
+      <p className="font-bold text-xl mt-2">${product.price}</p>
+      <button onClick={addToCart} className="bg-green-600 text-white px-4 py-2 mt-4 rounded">Add to Cart</button>
+    </div>
+  );
+}
+
+// ----------------------------
+// pages/cart.js
+// ----------------------------
+import { useContext, useState } from 'react';
+import { CartContext } from './_app';
+
+export default function Cart() {
+  const { cart, setCart } = useContext(CartContext);
+  const [loading, setLoading] = useState(false);
+
+  const total = cart.reduce((acc, item) => acc + item.price, 0);
+
+  async function placeOrder() {
+    setLoading(true);
+    await fetch('/api/placeOrder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ products: cart, total })
+    });
+    setCart([]);
+    setLoading(false);
+    alert('Order placed successfully (Cash on Delivery)!');
+  }
+
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-4">Your Cart</h1>
+      {cart.length === 0 ? (
+        <p>No items in cart.</p>
+      ) : (
+        <div>
+          {cart.map((item, idx) => (
+            <div key={idx} className="border p-2 mb-2">
+              {item.name} - ${item.price}
+            </div>
+          ))}
+          <p className="font-bold mt-2">Total: ${total}</p>
+          <button onClick={placeOrder} disabled={loading} className="bg-blue-600 text-white px-4 py-2 mt-4 rounded">
+            {loading ? 'Placing...' : 'Place Order (COD)'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------
+// pages/api/placeOrder.js
+// ----------------------------
+import { PrismaClient } from '@prisma/client';
+
+export default async function handler(req, res) {
+  if (req.method === 'POST') {
+    const prisma = new PrismaClient();
+    const { products, total } = req.body;
+    const order = await prisma.order.create({ data: { products: JSON.stringify(products), total } });
+    res.status(200).json(order);
+  } else {
+    res.status(405).json({ message: 'Method not allowed' });
+  }
+}
+
+// ----------------------------
+// pages/admin/index.js
+// ----------------------------
+import { useState } from 'react';
+import Link from 'next/link';
+
+export default function AdminPage() {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [price, setPrice] = useState('');
+  const [image, setImage] = useState('');
+
+  async function addProduct() {
+    await fetch('/api/addProduct', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description, price: parseFloat(price), image })
+    });
+    alert('Product added! Refresh homepage.');
+  }
+
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-4">Admin Panel</h1>
+      <div className="mb-6">
+        <h2 className="text-xl font-semibold mb-2">Add Product</h2>
+        <input placeholder="Name" value={name} onChange={e => setName(e.target.value)} className="border p-2 w-full mb-2" />
+        <textarea placeholder="Description" value={description} onChange={e => setDescription(e.target.value)} className="border p-2 w-full mb-2" />
+        <input placeholder="Price" value={price} onChange={e => setPrice(e.target.value)} className="border p-2 w-full mb-2" />
+        <input placeholder="Image URL" value={image} onChange={e => setImage(e.target.value)} className="border p-2 w-full mb-2" />
+        <button onClick={addProduct} className="bg-blue-600 text-white px-4 py-2 rounded">Add Product</button>
+      </div>
+      <Link href="/admin/orders" className="underline text-blue-600">View Orders</Link>
+    </div>
+  );
+}
+
+// ----------------------------
+// pages/admin/orders.js
+// ----------------------------
+import { PrismaClient } from '@prisma/client';
+
+export async function getServerSideProps() {
+  const prisma = new PrismaClient();
+  const orders = await prisma.order.findMany({ orderBy: { createdAt: 'desc' } });
+  return { props: { orders: JSON.parse(JSON.stringify(orders)) } };
+}
+
+export default function Orders({ orders }) {
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-4">All Orders</h1>
+      {orders.length === 0 ? <p>No orders yet.</p> : (
+        <div className="space-y-4">
+          {orders.map(order => (
+            <div key={order.id} className="border p-4 rounded">
+              <p><strong>Order ID:</strong> {order.id}</p>
+              <p><strong>Total:</strong> ${order.total}</p>
+              <p><strong>Date:</strong> {new Date(order.createdAt).toLocaleString()}</p>
+              <p><strong>Products:</strong> {order.products}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------
+// pages/api/addProduct.js
+// ----------------------------
+import { PrismaClient } from '@prisma/client';
+
+export default async function handler(req, res) {
+  if (req.method === 'POST') {
+    const prisma = new PrismaClient();
+    const { name, description, price, image } = req.body;
+    const product = await prisma.product.create({ data: { name, description, price, image } });
+    res.status(200).json(product);
+  } else {
+    res.status(405).json({ message: 'Method not allowed' });
+  }
+}
+
+// ----------------------------
+// styles/globals.css
+// ----------------------------
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
